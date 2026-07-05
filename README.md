@@ -1,0 +1,1 @@
+My Notes is a simple and user-friendly productivity application that allows users to create, edit, organize, and manage personal notes along with a built-in To-Do List. The app also provides reminder alerts for pending tasks, helping users stay organized and never miss important deadlines.
