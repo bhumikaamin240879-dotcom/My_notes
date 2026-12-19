@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Notes App</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#1f5fbf">
 <style>
 :root {
   --bg: #f3f6fb;
@@ -224,6 +226,7 @@ function esc(s) {
 
 window.addEventListener('DOMContentLoaded', () => {
   requestNotificationPermission();
+  registerPushServiceWorker().catch(error => console.error('Service worker registration failed:', error));
   renderDashboard();
   setInterval(scanForReminders, 1000);
   updatePreview();
@@ -231,6 +234,57 @@ window.addEventListener('DOMContentLoaded', () => {
 
 function requestNotificationPermission() {
   if ("Notification" in window && Notification.permission !== "granted") Notification.requestPermission();
+}
+
+function base64UrlToUint8Array(base64Url) {
+  const padding = '='.repeat((4 - (base64Url.length % 4)) % 4);
+  const base64 = (base64Url + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  return Uint8Array.from([...raw].map(char => char.charCodeAt(0)));
+}
+
+async function registerPushServiceWorker() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+  await navigator.serviceWorker.register('/service-worker.js');
+  return navigator.serviceWorker.ready;
+}
+
+async function getPushSubscription() {
+  if (!("Notification" in window) || Notification.permission !== 'granted') return null;
+  const registration = await registerPushServiceWorker();
+  if (!registration) return null;
+
+  let subscription = await registration.pushManager.getSubscription();
+  if (!subscription) {
+    const keyResponse = await fetch('/api/vapid-public-key');
+    if (!keyResponse.ok) throw new Error('Could not load push public key');
+    const { key } = await keyResponse.json();
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: base64UrlToUint8Array(key)
+    });
+  }
+  return subscription;
+}
+
+async function schedulePushReminder(item) {
+  if (item.type !== 'reminder') return;
+  try {
+    const subscription = await getPushSubscription();
+    if (!subscription) return;
+    await fetch('/api/reminders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: item.id,
+        title: item.title,
+        time: item.reminderTime,
+        subscription
+      })
+    });
+  } catch (error) {
+    console.error('Could not schedule push reminder:', error);
+  }
 }
 
 function openWorkspace(type, editingId = null) {
@@ -303,6 +357,7 @@ function saveItem(event) {
   localStorage.setItem('my_notes_app_v2_data', JSON.stringify(itemsRegistry));
   closeWorkspace();
   renderDashboard();
+  schedulePushReminder(itemPayload);
 }
 
 function editItem(id) {
@@ -324,6 +379,7 @@ function deleteItem(id) {
   if (confirm("Delete this item permanently?")) {
     itemsRegistry = itemsRegistry.filter(item => item.id !== id);
     localStorage.setItem('my_notes_app_v2_data', JSON.stringify(itemsRegistry));
+    fetch(`/api/reminders/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
     renderDashboard();
   }
 }
