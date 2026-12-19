@@ -379,7 +379,7 @@ function deleteItem(id) {
   if (confirm("Delete this item permanently?")) {
     itemsRegistry = itemsRegistry.filter(item => item.id !== id);
     localStorage.setItem('my_notes_app_v2_data', JSON.stringify(itemsRegistry));
-    fetch(`/api/reminders/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+    fetch('/api/reminders?id=' + encodeURIComponent(id), { method: 'DELETE' }).catch(() => {});
     renderDashboard();
   }
 }
